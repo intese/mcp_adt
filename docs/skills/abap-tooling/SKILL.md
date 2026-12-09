@@ -1,23 +1,21 @@
 ---
 name: abap-tooling
 description: >
-  Strategie und bewährte Muster für ABAP-Objekte über den sap-adt-MCP-Server
-  im Editor. Nutze diesen Skill IMMER bei ABAP-Arbeit über die MCP-Tools:
-  Objekte lesen/schreiben/aktivieren, Syntaxprüfung, Unit-Tests, Transportverwaltung,
-  besonders wenn eine ADT-Operation scheitert, leere Fehlertexte liefert oder ein
-  Session-Timeout auftritt, sowie beim Anlegen lokaler Klassen/Interfaces in globalen
-  Klassen. Trigger: "abap aktivieren", "adt fehler", "aktivierung wurde abgebrochen",
-  "syntaxcheck ok aber aktivierung schlägt fehl", "lokale klasse/interface", "unit test
-  wird nicht gefunden", "ADT_LOCK_CONFLICT", "Session Timed Out".
+  Strategie und bewährte Muster für ABAP-Objekte über den sap-adt-MCP-Server.
+  Nutze diesen Skill IMMER bei ABAP-Arbeit über die MCP-Tools (Objekte lesen,
+  schreiben, aktivieren, Syntaxprüfung, Unit-Tests, Transporte, lokale Klassen und
+  Interfaces in globalen Klassen), besonders wenn eine ADT-Operation scheitert, leere
+  oder irreführende Fehlertexte liefert, Syntaxcheck und Aktivierung sich
+  widersprechen, eine Sperre oder ein Session-Timeout auftritt oder ein Testlauf
+  nichts findet.
 ---
 
 # ABAP-Tooling: ausschließlich sap-adt
 
 Diese Regeln beruhen auf realer Fehlersuche an SAP-Systemen. Sie gelten generell für
-ABAP-Arbeit über den `mcp__sap-adt__*`-MCP-Server und lassen sich auch von kleineren
-Modellen Schritt für Schritt befolgen.
+ABAP-Arbeit über den `mcp__sap-adt__*`-MCP-Server.
 
-## Coding-Konvention (Beispiel — an die eigenen Team-Regeln anpassen)
+## Coding-Konvention (projektübergreifend, verbindlich)
 
 - **ABAP-Code immer komplett Lower Case** schreiben — sowohl Keywords (`class`,
   `method`, `if`, `data`, `call function` …) als auch Identifier. Ausnahme:
@@ -37,7 +35,7 @@ Modellen Schritt für Schritt befolgen.
    Fallback auf einen anderen MCP-Server.
 2. Das Zielsystem ergibt sich aus der Server-Registrierung des Projekts — die
    Tools haben keinen System-Parameter. Nach einem Update/Build des Servers wirkt
-   die neue Version erst in einer neuen Session (bzw. nach MCP-Reconnect).
+   die neue Version erst in einer neuen Session (auch eine geänderte Bridge-Klasse wird sonst nicht neu geladen).
 3. **Bei einem Problem** (Operation scheitert, leere Fehlertexte, unerwartetes
    Verhalten, `400 Session Timed Out`):
    1. Denselben Aufruf zunächst erneut versuchen (viele Fehler sind transient).
@@ -84,9 +82,9 @@ Der Datei-Inhalt ersetzt das ganze Include.
   `implementations` = CCIMP ("Local Types"), `test` = CCAU (Unit-Tests), `main` =
   globale Klasse (Definition **und** Implementierung zusammen).
 - **SAP-Vorgabe für lokale Interfaces/Klassen in einer globalen Klasse:** Die
-  **Definitionen** (INTERFACE …, CLASS … DEFINITION) gehören in `definitions`
+  **Definitionen** (`interface …`, `class … definition`) gehören in `definitions`
   (CCDEF, "Class-relevant Local Types"), die **Implementierungen**
-  (CLASS … IMPLEMENTATION) in `implementations` (CCIMP, "Local Types"). Diese
+  (`class … implementation`) in `implementations` (CCIMP, "Local Types"). Diese
   Trennung aktiviert sauber und ist über `adt_read_object`/`adt_write_object` mit
   `include=definitions|implementations` voll les- und schreibbar. NICHT alles
   gemeinsam in `implementations` ablegen.
@@ -137,7 +135,7 @@ Der Datei-Inhalt ersetzt das ganze Include.
   `adt_get_table_fields` (Struktur; bei großen Tabellen `fields` angeben) und
   `adt_read_table` (eine Tabelle, keine Joins, max. 512 Byte je Zeile → `fields`
   angeben; `where` ohne das Wort `WHERE`; max. 1000 Zeilen, `skipRows`).
-  `ADT_RFC_REQUIRED` = Projekt läuft über HTTP(S), dort `adt_run_sql_query` nutzen.
+  `ADT_RFC_REQUIRED` = Projekt läuft über HTTP, dort `adt_run_sql_query` nutzen.
   `404` bei diesen Tools = Server-Bridge veraltet (User: `npm run build:bridge`,
   neue Session).
 
@@ -149,25 +147,28 @@ Der Datei-Inhalt ersetzt das ganze Include.
   `SAP_TRANSPORT=rfc` — anlegen mit `adt_create_st`/`adt_create_xslt`, lesen mit
   `adt_read_transformation`, schreiben und aktivieren mit
   `adt_write_transformation` (immer die vollständige Quelle, max. 255 Zeichen je
-  Zeile, kein Lock). `adt_write_object`/`adt_activate_object` gehen dafür nicht.
-  Bei `ADT_SYNTAX_ERROR` liefert SAP keine Fehlerzeilen: Quelle prüfen und erneut
-  schreiben; die aktive Fassung bleibt erhalten. Über HTTP(S) scheitert die Anlage →
-  in SE80/STRANS anlegen.
+  Zeile, kein Lock; transportierbare Pakete brauchen `transportNumber`).
+  `adt_write_object`/`adt_activate_object` gehen dafür nicht. Bei
+  `ADT_SYNTAX_ERROR` liefert SAP keine Fehlerzeilen: Quelle prüfen und erneut
+  schreiben; die aktive Fassung bleibt erhalten. Fehlen die Tools oder kommt der
+  Hinweis `build:bridge`: Server ist veraltet (User: Build, neue Session). Über
+  HTTP(S) scheitert die Anlage (`ADT_NOT_FOUND`) → in SE80/STRANS anlegen.
 - Datenbanktabellen und Event Bindings lassen sich nicht anlegen.
 - ECC / SAP_BASIS 740: Meldung „Objektkatalogeintrag … existiert nicht" oder
   „Fehlende Entwicklerlizenz" beim Anlegen → wahrscheinlich fehlt der
   Entwicklerschlüssel (SSCR) des Users; kein Tool-Bug.
 - Verwaiste Sperre nach abgebrochener Session: nur SM12 oder Timeout.
 - `ADT_LOCK_CONFLICT` nennt den Sperrinhaber (`details.lockedBy`) — auch der
-  eigene User aus einer anderen Session. Abfragen ohne Sperrversuch:
-  `adt_get_lock_owner` (nicht `adt_get_object_metadata`, dort steht kein
+  eigene User aus einer anderen Session. Abfragen: `adt_get_lock_owner` (ADT hat
+  keine Sperrabfrage: das Tool sperrt ein freies Objekt kurz in einer eigenen Session
+  und gibt es wieder frei; nicht `adt_get_object_metadata`, dort steht kein
   Sperrstatus).
 
 ## Clean-Code-Muster für lokal testbare Klassen
 
 Wenn eine globale Klasse testbar und schlank sein soll:
 
-- Globale Klasse **nur delegieren** lassen: `INTERFACES zif_…` + eine Methode, die an
+- Globale Klasse **nur delegieren** lassen: `interfaces zif_…` + eine Methode, die an
   eine lokale Logikklasse delegiert (`rt = NEW lcl_worker( )->do( … ).`).
 - Lokales Interface (Test-Seam) + produktive lokale Klasse + lokale Logikklasse:
   **Definitionen in `definitions` (CCDEF), Implementierungen in `implementations`
@@ -181,18 +182,13 @@ Wenn eine globale Klasse testbar und schlank sein soll:
 
 ## ABAP-Fallen, die der Syntaxcheck verschweigt (erst bei Aktivierung sichtbar)
 
-- Eine Methode mit `CHANGING`-Parameter darf **nicht** als Funktion in einem Ausdruck
-  wie `IF meth( … CHANGING … ) = abap_true.` aufgerufen werden. Als Statement
-  aufrufen (z. B. `CHANGING cv_flag = …`) und das Flag akkumulieren.
+- Eine Methode mit `changing`-Parameter darf **nicht** als Funktion in einem Ausdruck
+  wie `if meth( … changing … ) = abap_true.` aufgerufen werden. Als Statement
+  aufrufen (z. B. `changing cv_flag = …`) und das Flag akkumulieren.
 - `CHECK` außerhalb einer Schleife (LOOP/DO/WHILE) ist in **Methoden nicht erlaubt**
   — die Äquivalenz „`CHECK` außerhalb einer Schleife = `RETURN`" gilt nur in
   obsoleten FORM-Routinen, nicht in ABAP-OO-Methoden. In Methoden immer
-  `IF ... RETURN. ENDIF.` verwenden.
-- `BAPIPAKEY`-Personalnummer heißt `employeeno` (nicht `pernr`).
-- `PSPAR-ACTIO` ist länger als ein `'INS'`-Literal-Typ: Zielvariable als
-  `DATA lv_op TYPE pspar-actio VALUE 'INS'.` deklarieren.
-- `PERSG` (Mitarbeitergruppe) ist CHAR1 — ein zweistelliger Fixwert wie `'01'` passt
-  nicht.
+  `if ... return. endif.` verwenden.
 - `adt_syntax_check` == "ok" heißt NICHT "aktivierbar": nach dem Syntaxcheck IMMER
   aktivieren und zusätzlich `adt_run_unit_tests` als Nachweis laufen lassen.
 - **`adt_syntax_check`-Parameter `version` genau beachten:** `version: "active"` prüft
@@ -211,11 +207,11 @@ Wenn eine globale Klasse testbar und schlank sein soll:
   wurde abgebrochen … (EU 202)"). Das ist kein leerer Meldungstext und kein Tool-Bug
   im MCP-Server (der Text kommt unverändert von SAP) — bei Aktivierungsabbrüchen mit
   dieser Art Meldung ("konnte nicht interpretiert werden", Zahl in Anführungszeichen)
-  zuerst auf genau dieses Muster prüfen. Fix: immer einen benannten `TYPES`-Alias
+  zuerst auf genau dieses Muster prüfen. Fix: immer einen benannten `types`-Alias
   deklarieren und referenzieren (`types ty_x type c length 3.` +
   `importing iv_x type ty_x`) statt des inline-generischen Typs im Parameter.
-- **Vorwärtsreferenz auf einen `PRIVATE`-`TYPES`-Alias aus einer Methode, die
-  textuell in der `PUBLIC SECTION` vor der `PRIVATE SECTION` steht:** aktiviert
+- **Vorwärtsreferenz auf einen `private`-`types`-Alias aus einer Methode, die
+  textuell in der `public section` vor der `private section` steht:** aktiviert
   nicht (Meldung „Der Typ '<NAME>' ist unbekannt.") — der Syntaxcheck zeigt das
   **nicht** an. `adt_syntax_check` prüft klasseninterne Vorwärtsreferenzen also
   nicht zuverlässig; das ist eine reale ABAP-Regel (Typen müssen vor ihrer
